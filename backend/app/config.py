@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     pey_dry_run: bool = False
 
     demo_mode: bool = True
-    restaurant_name: str = "Taquería La Salle"
+    restaurant_name: str = "Taquería La Fuente"
 
     admin_email: str = "caja@cuentasclaras.mx"
     admin_password: str = "cambia-esto"

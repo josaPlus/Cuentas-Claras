@@ -1,13 +1,11 @@
-"""Pruebas contra PostgreSQL real.
+"""Pruebas.
 
-Usa TEST_DATABASE_URL (una base dedicada: se borran y recrean las tablas). Ejemplo:
-    TEST_DATABASE_URL=postgresql+asyncpg://postgres:TU_PASS@localhost:5432/cuentas_claras_test
+Las que tocan la base usan el fixture `db` (o `client`, que depende de él) y corren contra
+PostgreSQL real en TEST_DATABASE_URL: una base dedicada, porque se borran sus tablas.
+Sin TEST_DATABASE_URL esas pruebas se saltan; las de reglas puras corren igual.
 """
 
 import os
-
-import pytest
-
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -15,47 +13,66 @@ from dotenv import dotenv_values
 TEST_DB = os.environ.get("TEST_DATABASE_URL") or dotenv_values(
     Path(__file__).resolve().parents[1] / ".env"
 ).get("TEST_DATABASE_URL")
-if not TEST_DB:
-    pytest.exit("Define TEST_DATABASE_URL con una base de PostgreSQL de pruebas.", returncode=2)
+if TEST_DB and "PEGA_TU_PASSWORD" in TEST_DB:
+    TEST_DB = None
 
-os.environ["DATABASE_URL"] = TEST_DB
-os.environ.setdefault("ADMIN_EMAIL", "caja@test.mx")
-os.environ.setdefault("ADMIN_PASSWORD", "secreta123")
-os.environ.setdefault("JWT_SECRET", "test-secret")
-os.environ.setdefault("PEY_WEBHOOK_SECRET", "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
-os.environ.setdefault("PEY_DRY_RUN", "true")
-os.environ.setdefault("DEMO_MODE", "false")
+# Nunca dejar que las pruebas apunten a la base real de .env.
+os.environ["DATABASE_URL"] = TEST_DB or "postgresql+asyncpg://sin-base-de-pruebas@localhost:1/x"
+os.environ["ADMIN_EMAIL"] = "caja@test.mx"
+os.environ["ADMIN_PASSWORD"] = "secreta123"
+os.environ["JWT_SECRET"] = "test-secret-de-32-bytes-o-mas-para-hs256"
+os.environ["PEY_WEBHOOK_SECRET"] = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+os.environ["PEY_API_KEY"] = "test-key"
+os.environ["PEY_DRY_RUN"] = "true"
+os.environ["DEMO_MODE"] = "false"
+os.environ["PUBLIC_BASE_URL"] = "https://cuentas.test"
 
 import httpx  # noqa: E402
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from app.db import Base, engine  # noqa: E402
+from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app, startup  # noqa: E402
 
-
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def _schema():
-    from app import models  # noqa: F401
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await startup()
-    yield
-    await engine.dispose()
+_schema_ready = False
 
 
-@pytest_asyncio.fixture(autouse=True)
-async def _clean():
+@pytest_asyncio.fixture
+async def db():
+    global _schema_ready
+    if not TEST_DB:
+        pytest.skip("Define TEST_DATABASE_URL (PostgreSQL de pruebas) para correr esta prueba.")
+    if not _schema_ready:
+        from app import models  # noqa: F401
+
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+        await startup()
+        _schema_ready = True
     async with engine.begin() as conn:
         await conn.execute(text("TRUNCATE payments, shares, bills RESTART IDENTITY CASCADE"))
     yield
 
 
 @pytest_asyncio.fixture
-async def client():
+async def session(db):
+    async with SessionLocal() as s:
+        yield s
+
+
+@pytest_asyncio.fixture
+async def client(db):
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="https://test") as c:
+        yield c
+
+
+@pytest_asyncio.fixture
+async def anon(db):
+    """Cliente sin sesión (comensal)."""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://test") as c:
         yield c
 
 
@@ -66,3 +83,15 @@ async def caja(client):
     )
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest_asyncio.fixture
+async def make_bill(caja):
+    async def _make(total="100.00", parts=3, table_label="Mesa 4") -> dict:
+        r = await caja.post(
+            "/api/bills", json={"table_label": table_label, "total": total, "parts": parts}
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["bill"]
+
+    return _make

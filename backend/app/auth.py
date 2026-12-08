@@ -61,6 +61,8 @@ async def current_user(
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(401, "Tu sesión expiró. Vuelve a iniciar sesión.")
     user = await session.get(User, user_id)
+    # Libera la conexión de inmediato (importante para los streams SSE de larga duración).
+    await session.commit()
     if user is None:
         raise HTTPException(401, "Tu sesión expiró. Vuelve a iniciar sesión.")
     return user

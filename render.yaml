@@ -20,7 +20,7 @@ services:
       - key: DEMO_MODE
         value: "true"
       - key: RESTAURANT_NAME
-        value: Taquería La Salle
+        value: Taquería La Fuente
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
