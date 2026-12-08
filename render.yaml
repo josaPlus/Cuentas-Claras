@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: cuentas-claras
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PEY_API_BASE
+        value: https://api.pey.mx
+      - key: PEY_API_KEY
+        sync: false
+      - key: PEY_WEBHOOK_SECRET
+        sync: false
+      - key: PEY_BANK_ACCOUNT_ID
+        sync: false
+      - key: PEY_DRY_RUN
+        value: "false"
+      - key: DEMO_MODE
+        value: "true"
+      - key: RESTAURANT_NAME
+        value: Taquería La Salle
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_NAME
+        value: Caja
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HOLD_SECONDS
+        value: "600"
+      - key: GRACE_SECONDS
+        value: "60"
+      - key: PUBLIC_BASE_URL
+        sync: false
