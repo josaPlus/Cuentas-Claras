@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app-preview",
+      "runtimeExecutable": "D:/Trabajo/Hackathon/Cuentas Claras/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["scripts/dev_preview.py"],
+      "cwd": "D:/Trabajo/Hackathon/Cuentas Claras/backend",
+      "port": 8000
+    }
+  ]
+}

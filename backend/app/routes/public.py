@@ -1,5 +1,6 @@
 """Rutas del comensal (sin sesión)."""
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -40,6 +41,8 @@ async def _public_bill(session: AsyncSession, bill: Bill, settings: Settings) ->
         "shares": [share_out(s, private=False) for s in visible],
         "demo": settings.demo_mode,
         "demo_charge": m(services.DEMO_CHARGE) if settings.demo_mode else None,
+        # Solo local: el frontend muestra un botón para simular el pago.
+        "dev_simulate": settings.pey_dry_run,
     }
 
 
@@ -101,6 +104,8 @@ async def get_share(
             "qr_image": share.qr_image,
             "qr_string": share.qr_string,
             "notice": share.notice,
+            # Hasta cuándo puede pagar (sin el margen de gracia interno).
+            "pay_until": share.expires_at - timedelta(seconds=settings.grace_seconds),
         },
         "bill": await _public_bill(session, bill, settings),
         "public_token": bill.public_token,
