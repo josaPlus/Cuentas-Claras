@@ -54,4 +54,10 @@ conciliación, integración con Pey, pruebas y despliegue.
 | Vite / @vitejs/plugin-react | 7.3 / 5.2 | MIT |
 | TypeScript | 5.9 | Apache-2.0 |
 
-No se usaron plantillas de UI, imágenes ni íconos de terceros.
+**Recursos de diseño**
+
+| Recurso | Uso | Licencia |
+|---|---|---|
+| Fuente **Archivo** (Google Fonts) | Tipografía de toda la interfaz | SIL Open Font License 1.1 |
+
+No se usaron plantillas de UI ni imágenes de terceros; los íconos son SVG propios.
