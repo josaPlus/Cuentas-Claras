@@ -24,23 +24,27 @@ export default function Login() {
   }
 
   return (
-    <main className="container narrow">
-      <h1>Cuentas Claras</h1>
-      <p className="muted">Entra a la caja del restaurante.</p>
-      <form onSubmit={onSubmit} className="card stack">
-        <label>
-          Correo
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-        </label>
-        <label>
-          Contraseña
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={loading}>
-          {loading ? "Entrando…" : "Entrar"}
-        </button>
-      </form>
+    <main className="login">
+      <div className="login-inner">
+        <div>
+          <p className="wordmark">Cuentas Claras</p>
+          <p className="muted">Entra a la caja del restaurante para abrir cuentas y ver los pagos.</p>
+        </div>
+        <form onSubmit={onSubmit} className="ticket stack">
+          <label>
+            Correo
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="username" />
+          </label>
+          <label>
+            Contraseña
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+          </label>
+          {error && <p className="error">{error}</p>}
+          <button type="submit" disabled={loading} className="big">
+            {loading ? "Entrando…" : "Entrar a la caja"}
+          </button>
+        </form>
+      </div>
     </main>
   );
 }

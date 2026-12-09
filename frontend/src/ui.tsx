@@ -50,22 +50,49 @@ export function ProgressBar({ paid, reserved, total }: { paid: Money; reserved?:
   );
 }
 
+/** Lo que falta en grande; pagado y total como renglón secundario. */
 export function Amounts({ total, paid, remaining }: { total: Money; paid: Money; remaining: Money }) {
+  const done = Number(remaining) <= 0;
   return (
     <div className="amounts">
-      <div>
-        <span className="label">Total</span>
-        <strong>{fmt(total)}</strong>
-      </div>
-      <div>
-        <span className="label">Pagado</span>
-        <strong className="ok">{fmt(paid)}</strong>
-      </div>
-      <div>
-        <span className="label">Falta</span>
-        <strong>{fmt(remaining)}</strong>
-      </div>
+      <span className="label">{done ? "Cuenta pagada" : "Falta por pagar"}</span>
+      <strong className={done ? "figure done" : "figure"}>{fmt(done ? total : remaining)}</strong>
+      {!done && (
+        <p className="amounts-sub">
+          <strong>{fmt(paid)}</strong> pagado de {fmt(total)}
+        </p>
+      )}
     </div>
+  );
+}
+
+export function Legend({ paid, reserved }: { paid: Money; reserved: Money }) {
+  if (Number(paid) <= 0 && Number(reserved) <= 0) return null;
+  return (
+    <div className="legend">
+      {Number(paid) > 0 && <span className="l-paid">Pagado</span>}
+      {Number(reserved) > 0 && <span className="l-held">{fmt(reserved)} apartado, esperando pago</span>}
+    </div>
+  );
+}
+
+export function CheckMark() {
+  return (
+    <div className="check" aria-hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </svg>
+    </div>
+  );
+}
+
+export function PhoneIcon() {
+  return (
+    <svg className="phone-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
+      <rect x="13" y="4" width="22" height="40" rx="4" />
+      <path d="M21 38h6" strokeLinecap="round" />
+      <path d="M19 20l4 4 7-8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

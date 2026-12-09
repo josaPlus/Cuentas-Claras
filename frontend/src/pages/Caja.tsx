@@ -50,55 +50,59 @@ export default function Caja() {
     navigate("/login");
   }
 
-  if (!user) return <main className="container">Cargando…</main>;
+  if (!user) return <main className="container muted">Cargando…</main>;
 
   return (
     <>
       <DemoBanner show={demo} />
       <main className="container stack-lg">
-        <header className="row between">
+        <header className="caja-head">
           <div>
-            <p className="eyebrow">{restaurant}</p>
+            <p className="kicker">{restaurant}</p>
             <h1>Caja</h1>
           </div>
           <button className="secondary small" onClick={logout}>
-            Salir
+            Cerrar sesión
           </button>
         </header>
 
         <NewBill onCreated={(id) => navigate(`/caja/cuentas/${id}`)} />
 
-        <section className="stack">
-          <h2>Cuentas abiertas</h2>
-          {open.length === 0 && <p className="muted">No hay cuentas abiertas.</p>}
-          <div className="grid">
-            {open.map((b) => (
-              <BillCard key={b.id} bill={b} />
-            ))}
-          </div>
-        </section>
-
-        <section className="stack">
-          <h2>
-            Pagos por revisar {review.length > 0 && <span className="badge">{review.length}</span>}
-          </h2>
-          {review.length === 0 ? (
-            <p className="muted">Todo en orden: no hay pagos por revisar.</p>
-          ) : (
-            <ul className="list card">
+        {review.length > 0 && (
+          <section className="ticket plain review stack">
+            <h2>
+              Pagos por revisar <span className="badge">{review.length}</span>
+            </h2>
+            <ul className="list">
               {review.map((p) => (
-                <li key={p.transaction_id} className="row between">
-                  <div>
-                    <strong>{OUTCOME_LABEL[p.outcome]}</strong>
-                    <div className="muted small">
-                      {fmt(p.amount)} · {new Date(p.received_at).toLocaleString("es-MX")} ·{" "}
-                      {p.bill_id ? <Link to={`/caja/cuentas/${p.bill_id}`}>ver cuenta</Link> : "sin cuenta"} ·
-                      ref {p.transaction_id.slice(-8)}
-                    </div>
+                <li key={p.transaction_id} className="stack gap-sm">
+                  <strong>
+                    {OUTCOME_LABEL[p.outcome]}: {fmt(p.amount)}
+                  </strong>
+                  <div className="meta">
+                    <span>{new Date(p.received_at).toLocaleString("es-MX")}</span>
+                    <span>Referencia {p.transaction_id.slice(-8)}</span>
+                    {p.bill_id ? <Link to={`/caja/cuentas/${p.bill_id}`}>Ver cuenta</Link> : <span>Sin cuenta</span>}
                   </div>
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+
+        <section className="stack">
+          <div className="section-title">
+            <h2>Cuentas abiertas</h2>
+            {review.length === 0 && <span className="muted small">Sin pagos por revisar</span>}
+          </div>
+          {open.length === 0 ? (
+            <p className="empty">No hay cuentas abiertas. Abre una cuando una mesa pida la cuenta.</p>
+          ) : (
+            <div className="grid">
+              {open.map((b) => (
+                <BillCard key={b.id} bill={b} />
+              ))}
+            </div>
           )}
         </section>
 
@@ -118,18 +122,25 @@ export default function Caja() {
 }
 
 function BillCard({ bill }: { bill: Bill }) {
+  const isClosed = bill.status === "paid";
   return (
-    <Link to={`/caja/cuentas/${bill.id}`} className="card bill-card">
+    <Link to={`/caja/cuentas/${bill.id}`} className={isClosed ? "ticket bill-card is-closed" : "ticket bill-card"}>
       <div className="row between">
-        <strong>{bill.table_label}</strong>
-        {bill.status === "paid" ? <span className="pill pill-paid">Cerrada ✓</span> : <span className="muted small">{bill.parts} personas</span>}
+        <span className="table">{bill.table_label}</span>
+        {isClosed ? <span className="pill pill-paid">Pagada</span> : <span className="muted small">{bill.parts} personas</span>}
       </div>
       <ProgressBar paid={bill.paid} reserved={bill.reserved} total={bill.total} />
       <div className="row between small">
-        <span>
-          {fmt(bill.paid)} de {fmt(bill.total)}
-        </span>
-        {bill.status === "open" && <span className="muted">falta {fmt(bill.remaining)}</span>}
+        {isClosed ? (
+          <span>{fmt(bill.total)}</span>
+        ) : (
+          <>
+            <span className="muted">
+              {fmt(bill.paid)} de {fmt(bill.total)}
+            </span>
+            <span className="left">Falta {fmt(bill.remaining)}</span>
+          </>
+        )}
       </div>
     </Link>
   );
@@ -162,20 +173,20 @@ function NewBill({ onCreated }: { onCreated: (id: number) => void }) {
   if (!show)
     return (
       <button className="big" onClick={() => setShow(true)}>
-        + Nueva cuenta
+        Abrir cuenta nueva
       </button>
     );
 
   return (
-    <form className="card stack" onSubmit={submit}>
-      <h2>Nueva cuenta</h2>
+    <form className="ticket stack new-bill-form" onSubmit={submit}>
+      <h2>Cuenta nueva</h2>
       <label>
         Mesa
         <input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Mesa 4" required autoFocus maxLength={60} />
       </label>
-      <div className="row gap">
+      <div className="row">
         <label className="grow">
-          Total
+          Total de la cuenta
           <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="$0.00" required />
         </label>
         <label className="narrow-field">
@@ -184,7 +195,7 @@ function NewBill({ onCreated }: { onCreated: (id: number) => void }) {
         </label>
       </div>
       {error && <p className="error">{error}</p>}
-      <div className="row gap">
+      <div className="row">
         <button type="submit" disabled={loading} className="grow">
           {loading ? "Abriendo…" : "Abrir cuenta"}
         </button>
