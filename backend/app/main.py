@@ -15,6 +15,7 @@ from .db import SessionLocal, create_all
 from .routes import auth as auth_routes
 from .routes import caja as caja_routes
 from .routes import public as public_routes
+from .routes import webhooks as webhook_routes
 
 log = logging.getLogger("cuentas_claras")
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -72,6 +73,7 @@ async def health():
 app.include_router(auth_routes.router)
 app.include_router(caja_routes.router)
 app.include_router(public_routes.router)
+app.include_router(webhook_routes.router)
 
 
 # --- Frontend compilado (React) con fallback a index.html -------------------

@@ -13,6 +13,7 @@ from .. import events, services
 from ..config import Settings, get_settings
 from ..db import get_session
 from ..models import Bill, Share
+from ..pey import PeyClient, get_pey
 from ..serializers import m, share_out, totals_out
 
 router = APIRouter(prefix="/api/public", tags=["public"])
@@ -66,6 +67,7 @@ async def create_share(
     body: ShareIn,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    pey: PeyClient = Depends(get_pey),
 ):
     share = await services.reserve_share(
         session,
@@ -77,8 +79,8 @@ async def create_share(
         mode=body.mode,
         amount=body.amount,
     )
-    # El cobro con Pey (QR / push con respaldo) se agrega en el hito 3.
-    return {"share_token": share.token}
+    share = await services.charge_share(session, settings, pey, share.id)
+    return {"share_token": share.token, "method": share.method, "notice": share.notice}
 
 
 @router.get("/shares/{share_token}")

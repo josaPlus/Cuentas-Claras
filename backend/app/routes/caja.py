@@ -16,7 +16,7 @@ from ..serializers import bill_out, payment_out, share_out
 
 router = APIRouter(prefix="/api", tags=["caja"], dependencies=[Depends(current_user)])
 
-REVIEW_OUTCOMES = ("duplicate", "late", "underpaid", "unmatched")
+
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
@@ -109,7 +109,7 @@ async def caja_events():
 async def review(session: AsyncSession = Depends(get_session)):
     stmt = (
         select(Payment)
-        .where(Payment.outcome.in_(REVIEW_OUTCOMES))
+        .where(Payment.outcome.in_(services.REVIEW_OUTCOMES))
         .order_by(Payment.received_at.desc())
         .limit(200)
     )

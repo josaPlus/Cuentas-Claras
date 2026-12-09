@@ -289,3 +289,193 @@ async def expire_due(
     for share_id, share_bill_id in rows:
         events.publish_bill(share_bill_id, "share_updated", {"share_id": share_id, "status": "expired"})
     return len(rows)
+
+
+# --- Cobro con Pey ------------------------------------------------------------
+
+PN_FALLBACK_NOTICE = (
+    "No pudimos mandar el cobro a tu celular (puede que tu banco no tenga CoDi activado). "
+    "Paga escaneando este QR desde la app de tu banco."
+)
+
+
+def pey_metadata(share: Share) -> dict:
+    return {"shareId": share.id, "billId": share.bill_id}
+
+
+async def charge_share(session: AsyncSession, settings: Settings, pey, share_id: int) -> Share:
+    """Crea el cobro CoDi de una parte ya apartada. Se llama FUERA del bloqueo de la cuenta.
+
+    Cobro a celular (push) con respaldo automático a QR si Pey lo rechaza.
+    Si tampoco se puede crear el QR, la parte pasa a `failed` (libera el monto).
+    """
+    from .pey import PeyError
+
+    share = await session.get(Share, share_id)
+    bill = await session.get(Bill, share.bill_id)
+    await session.commit()  # no retener la conexión mientras se llama a Pey
+    concept = f"{bill.table_label} {settings.restaurant_name}"
+    args = dict(
+        amount=share.charge_amount,
+        concept=concept,
+        expiration=settings.hold_seconds,
+        num_ref=share.num_ref,
+        metadata=pey_metadata(share),
+    )
+
+    fields: dict = {}
+    if share.method == "pn":
+        try:
+            res = await pey.create_pn(phone=share.phone, **args)
+            fields = {"pey_transaction_id": res.get("transactionId")}
+        except PeyError as exc:
+            fields = {"notice": PN_FALLBACK_NOTICE, "method": "qr", "error": f"push: {exc}"[:500]}
+
+    if not fields or fields.get("method") == "qr":
+        try:
+            res = await pey.create_qr(**args)
+        except PeyError as exc:
+            await mark_share_failed(session, share.id, f"qr: {exc}")
+            raise ServiceError(502, "No pudimos generar el cobro con CoDi. Intenta de nuevo.")
+        fields |= {
+            "codi_qr_id": res.get("id"),
+            "qr_string": res.get("qrString"),
+            "qr_image": res.get("qrImage"),
+        }
+
+    share = await session.get(Share, share_id, with_for_update=True, populate_existing=True)
+    for key, value in fields.items():
+        setattr(share, key, value)
+    await session.commit()
+    events.publish_bill(share.bill_id, "share_updated", {"share_id": share.id, "status": share.status})
+    return share
+
+
+# --- Aplicar pago (webhook) ---------------------------------------------------
+
+PAYMENT_EVENTS = ("codi.qr.payment_received", "codi.pn.payment_received")
+REVIEW_OUTCOMES = ("duplicate", "late", "underpaid", "unmatched")
+
+
+def _external_metadata(payload: dict) -> dict:
+    """Pey regresa nuestro metadata en metadata.externalMetadata (valores como string)."""
+    meta = payload.get("metadata") or {}
+    if not isinstance(meta, dict):
+        return {}
+    ext = meta.get("externalMetadata")
+    return ext if isinstance(ext, dict) else meta
+
+
+def _to_int(value) -> int | None:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+async def _find_share_id(session: AsyncSession, payload: dict) -> int | None:
+    share_id = _to_int(_external_metadata(payload).get("shareId"))
+    if share_id is not None and await session.get(Share, share_id) is not None:
+        return share_id
+    if payload.get("codiQrId"):
+        found = await session.scalar(select(Share.id).where(Share.codi_qr_id == payload["codiQrId"]))
+        if found:
+            return found
+    if payload.get("transactionId"):
+        return await session.scalar(
+            select(Share.id).where(Share.pey_transaction_id == payload["transactionId"])
+        )
+    return None
+
+
+def _paid_at(payload: dict) -> datetime:
+    try:
+        return datetime.fromtimestamp(float(payload["datePaid"]), UTC)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return now_utc()
+
+
+async def apply_payment(
+    session: AsyncSession, payload: dict, webhook_id: str | None = None,
+    now: datetime | None = None,
+) -> str:
+    """Concilia un pago de Pey. Idempotente por transactionId. Regresa el resultado."""
+    from sqlalchemy.exc import IntegrityError
+
+    now = now or now_utc()
+    event_type = payload.get("type")
+    if event_type not in PAYMENT_EVENTS:
+        return "ignored"
+    tx = str(payload.get("transactionId") or "")
+    if not tx:
+        raise ServiceError(400, "Evento sin transactionId.")
+    try:
+        amount = money(Decimal(str(payload.get("amount"))))
+    except ArithmeticError:
+        raise ServiceError(400, "Evento con monto inválido.")
+
+    share_id = await _find_share_id(session, payload)
+    share = bill = None
+    if share_id is not None:
+        bill_id = await session.scalar(select(Share.bill_id).where(Share.id == share_id))
+        # Orden de bloqueo: cuenta y luego parte (igual que al apartar) para evitar deadlocks.
+        bill = await lock_bill(session, id=bill_id)
+        share = await session.get(Share, share_id, with_for_update=True, populate_existing=True)
+
+    # Se revisa después de bloquear: dos entregas simultáneas del mismo pago se serializan aquí.
+    if await session.get(Payment, tx) is not None:
+        await session.rollback()
+        return "already_processed"
+
+    if share is None:
+        outcome = "unmatched"
+    elif share.status == "paid":
+        outcome = "duplicate"
+    elif amount < share.charge_amount:
+        outcome = "underpaid"
+    elif share.status == "pending" and share.expires_at >= now:
+        outcome = "applied"
+    else:  # vencida, fallida o pendiente fuera de tiempo: revivir solo si cabe
+        others = [s for s in await load_shares(session, bill.id) if s.id != share.id]
+        totals = compute_totals(bill, others, now)
+        outcome = "revived" if bill.status == "open" and share.amount <= totals.available else "late"
+
+    closed = False
+    if outcome in ("applied", "revived"):
+        share.status = "paid"
+        share.paid_at = _paid_at(payload)
+        await session.flush()
+        totals = compute_totals(bill, await load_shares(session, bill.id), now)
+        if totals.paid >= bill.total and bill.status == "open":
+            bill.status = "paid"
+            bill.closed_at = now
+            closed = True
+
+    session.add(
+        Payment(
+            transaction_id=tx,
+            webhook_id=webhook_id,
+            share_id=share.id if share else None,
+            bill_id=bill.id if bill else None,
+            event_type=event_type,
+            amount=amount,
+            outcome=outcome,
+            payload=payload,
+        )
+    )
+    try:
+        await session.commit()
+    except IntegrityError:  # misma transacción procesada en paralelo (sin parte que bloquear)
+        await session.rollback()
+        return "already_processed"
+
+    if share is not None:
+        events.publish_bill(
+            bill.id, "share_updated",
+            {"share_id": share.id, "status": share.status, "outcome": outcome},
+        )
+    if closed:
+        events.publish_bill(bill.id, "bill_updated", {"status": "paid"})
+    if outcome in REVIEW_OUTCOMES:
+        events.publish(events.CAJA, "review_added", {"transaction_id": tx, "outcome": outcome})
+    return outcome
